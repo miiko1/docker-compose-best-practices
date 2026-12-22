@@ -6,6 +6,8 @@ This template targets Docker Compose v2 on Linux, usually on a single host. Use 
 
 A Compose file alone does not provide production readiness. You still need TLS and firewall configuration, host patching, image scanning, monitoring, secret rotation, tested backups, and a rollback procedure. Swarm and Kubernetes also have different deployment and secret semantics.
 
+These rules are maintained alongside a longer homelab-specific conventions document (`DOCKER-COMPOSE-PRACTICES.md` in the private `homelab` repo), which codifies the same checklist plus host-level gotchas (bind-mount inode swaps, log rotation, `depends_on` conditions, one-shot services).
+
 ## Best-practice checklist
 
 1. **Make deployments reproducible.** Omit the obsolete top-level `version:` field. Give the project a name, avoid fixed `container_name` values, and use reviewed image tags or immutable digests rather than `latest`. Treat digest updates as reviewed code changes.
@@ -352,6 +354,37 @@ Be cautious about storing `docker compose config` output as a public CI artifact
 - Are graceful shutdown, database migrations, deployment, rollback, and disaster recovery rehearsed?
 - Are TLS, firewall rules, host hardening, audit logging, and operating-system updates handled outside Compose?
 - Has the final `docker compose config` output been reviewed, including all overrides and remote references?
+
+## Troubleshooting
+
+Real failure modes seen running this template in production:
+
+- **`restart:` silently ignored.** It must be at service level. Nested under
+  `environment:` (or any other mapping) Compose accepts it and never applies it.
+- **Config edits not taking effect.** `sed -i` (and most atomic-save editors) replace a
+  bind-mounted file's inode; the container keeps seeing the old file. Edit bind-mounted
+  configs in place (`cat > file` / `tee`), then restart the container — and verify the
+  edit *from inside the container*, not just on the host.
+- **Health check passes but the service is useless.** A port-open probe reports healthy
+  before the app can serve. Probe real readiness (an HTTP health endpoint, `pg_isready`,
+  etc.), keep `timeout <= interval`, and give slow starters (databases, model servers) a
+  generous `start_period`. Note some app health endpoints lie or 404 — probe them once
+  before trusting them in a health check.
+- **`depends_on` without `condition` only orders startup.** A dependency being *started*
+  is not the same as it being *ready*; use `condition: service_healthy` for real
+  dependencies and `service_completed_successfully` for one-shot jobs. And remember an
+  `unhealthy` status alone does not make plain Compose restart a container.
+- **Data gone after "cleanup".** `docker compose down -v` deletes the project's named
+  volumes. Never use `-v` as routine cleanup; inspect with `docker volume ls` first.
+- **Secrets leaking via `docker inspect` / `docker exec env`.** Anything passed through
+  `environment:` is readable by anyone with Docker API access. Prefer file-backed
+  secrets (`_FILE`-style env vars where the image supports them, or `secrets:`) for real
+  credentials.
+- **Variables "missing" in the container.** The root `.env` file only interpolates the
+  Compose file; it is not injected into containers. Pass what each service needs via
+  `environment:` or `env_file:`.
+- **`:latest` drift.** Two deploys of the same file pull different code. Pin tags or
+  digests; treat bumps as reviewed changes.
 
 ## Official references
 
