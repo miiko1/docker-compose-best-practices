@@ -486,7 +486,9 @@ Before editing a live compose file: copy it aside (`compose.yaml.orig` or a
 dated experiment directory) and keep the known-good version. Apply with the
 smallest safe restart (`down` / `up -d`), verify health endpoint **and** a real
 request, and record hypothesis → diff → result → rollback. One change per
-experiment.## Production review questions
+experiment.
+
+## Production review questions
 
 - Are all application and third-party images approved, scanned, and pinned? Is there a controlled update and rollback process?
 - Does every container run with the minimum user, capabilities, filesystem access, devices, and network access it needs?
